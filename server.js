@@ -14,10 +14,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 const DB_PATH = path.join(__dirname, 'db.json');
 
 async function loadDB() {
-  try {
-    const raw = await fs.readFile(DB_PATH, 'utf8');
-    return JSON.parse(raw);
-  } catch (e) {
+  try { return JSON.parse(await fs.readFile(DB_PATH, 'utf8')); }
+  catch (e) {
     const empty = { teachers: [], students: [], parents: [], assignments: [], done: [] };
     await fs.writeFile(DB_PATH, JSON.stringify(empty, null, 2));
     return empty;
@@ -28,9 +26,9 @@ async function saveDB(db) { await fs.writeFile(DB_PATH, JSON.stringify(db, null,
 const uid = (p) => `${p}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 const today = () => new Date().toISOString().slice(0,10);
 
-const teacherView = (t) => ({ id: t.id, name: t.name });
-const studentView = (s) => ({ id: s.id, name: s.name, class: s.class, code: s.code });
-const parentView = (p) => ({ id: p.id, name: p.name, code: p.code, students: p.students });
+const tv = (t) => ({ id: t.id, name: t.name });
+const sv = (s) => ({ id: s.id, name: s.name, class: s.class, code: s.code });
+const pv = (p) => ({ id: p.id, name: p.name, code: p.code, students: p.students });
 
 async function authTeacher(req, res, next){
   const id = req.header('x-teacher-id');
@@ -43,7 +41,7 @@ async function authTeacher(req, res, next){
 
 app.get('/api/health', (req,res)=> res.json({ ok: true }));
 
-// İlk öğretmen kurulumu
+// setup
 app.post('/api/setup/first-teacher', async (req, res) => {
   const { name, password } = req.body || {};
   if (!name || !password) return res.status(400).json({ error: 'Eksik alan' });
@@ -52,10 +50,9 @@ app.post('/api/setup/first-teacher', async (req, res) => {
   const t = { id: uid('TCH'), name, password, token: crypto.randomUUID() };
   db.teachers.push(t);
   await saveDB(db);
-  res.json({ ok: true, teacher: teacherView(t), token: t.token });
+  res.json({ ok: true, teacher: tv(t), token: t.token });
 });
 
-// Demo verisi
 app.post('/api/setup/seed-demo', async (req, res) => {
   const db = await loadDB();
   if (db.teachers.length > 0) return res.status(409).json({ error: 'Mevcut veri var' });
@@ -68,36 +65,34 @@ app.post('/api/setup/seed-demo', async (req, res) => {
   const a2 = { id: uid('ASG'), teacher: t.id, title: 'Okuma Ödevi', subject: 'Türkçe', desc: '“Mavi Yolculuk” metni', assignedAt: today(), due: today(), targets: [s1.id], archived: false };
   db.teachers.push(t); db.students.push(s1, s2); db.parents.push(p1, p2); db.assignments.push(a1, a2);
   await saveDB(db);
-  res.json({ ok: true, teacher: teacherView(t), token: t.token });
+  res.json({ ok: true, teacher: tv(t), token: t.token });
 });
 
-// Girişler
+// login
 app.post('/api/login/teacher', async (req, res) => {
   const { name, password } = req.body || {};
   const db = await loadDB();
   const t = db.teachers.find(x => x.name.toLowerCase() === (name||'').toLowerCase() && x.password === password);
   if (!t) return res.status(404).json({ error: 'Öğretmen bulunamadı' });
   if (!t.token) { t.token = crypto.randomUUID(); await saveDB(db); }
-  res.json({ ok: true, teacher: teacherView(t), token: t.token });
+  res.json({ ok: true, teacher: tv(t), token: t.token });
 });
-
 app.post('/api/login/student', async (req, res) => {
   const { name, code } = req.body || {};
   const db = await loadDB();
   const s = db.students.find(x => x.name.toLowerCase() === (name||'').toLowerCase() && x.code === code);
   if (!s) return res.status(404).json({ error: 'Öğrenci bulunamadı' });
-  res.json({ ok: true, student: studentView(s) });
+  res.json({ ok: true, student: sv(s) });
 });
-
 app.post('/api/login/parent', async (req, res) => {
   const { name, code } = req.body || {};
   const db = await loadDB();
   const p = db.parents.find(x => x.name.toLowerCase() === (name||'').toLowerCase() && x.code === code);
   if (!p) return res.status(404).json({ error: 'Veli bulunamadı' });
-  res.json({ ok: true, parent: parentView(p) });
+  res.json({ ok: true, parent: pv(p) });
 });
 
-// Öğretmen: öğrenciler
+// students
 app.get('/api/students', authTeacher, async (req, res) => {
   const { db, teacher } = req;
   res.json(db.students.filter(s => s.teacher === teacher.id));
@@ -127,7 +122,7 @@ app.delete('/api/students/:id', authTeacher, async (req, res) => {
   res.json({ ok: true });
 });
 
-// Öğretmen: veliler
+// parents
 app.get('/api/parents', authTeacher, async (req, res) => {
   const { db, teacher } = req;
   res.json(db.parents.filter(p => p.teacher === teacher.id));
@@ -152,7 +147,7 @@ app.delete('/api/parents/:id', authTeacher, async (req, res) => {
   res.json({ ok: true });
 });
 
-// Öğretmen: ödevler
+// assignments
 app.get('/api/assignments', authTeacher, async (req, res) => {
   const { db, teacher } = req;
   res.json(db.assignments.filter(a => a.teacher === teacher.id));
@@ -183,7 +178,7 @@ app.patch('/api/assignments/:id/archive', authTeacher, async (req, res) => {
   res.json({ ok: true, assignment: a });
 });
 
-// Öğrenci: ödev listesi ve tamamla
+// student view
 app.get('/api/assignments/for-student/:studentId', async (req, res) => {
   const { studentId } = req.params; const db = await loadDB();
   const stu = db.students.find(s => s.id === studentId);
@@ -193,11 +188,11 @@ app.get('/api/assignments/for-student/:studentId', async (req, res) => {
   res.json(withDone.sort((a,b)=> a.due.localeCompare(b.due)));
 });
 app.post('/api/assignments/:id/toggle-done', async (req, res) => {
-  let body='';
-  req.on('data', chunk => body += chunk);
+  const chunks = [];
+  req.on('data', c => chunks.push(c));
   req.on('end', async () => {
     try{
-      const { id } = req.params; const { studentId } = JSON.parse(body||'{}');
+      const { id } = req.params; const { studentId } = JSON.parse(Buffer.concat(chunks).toString()||'{}');
       const db = await loadDB();
       const stu = db.students.find(s => s.id === studentId);
       const a = db.assignments.find(x => x.id === id);
@@ -210,7 +205,7 @@ app.post('/api/assignments/:id/toggle-done', async (req, res) => {
   });
 });
 
-// Veli: çocuklarının ödevleri
+// parent view
 app.get('/api/assignments/for-parent/:parentId', async (req, res) => {
   const { parentId } = req.params; const db = await loadDB();
   const p = db.parents.find(p => p.id === parentId);
@@ -219,13 +214,13 @@ app.get('/api/assignments/for-parent/:parentId', async (req, res) => {
   const bag = [];
   for (const stu of kids) {
     const list = db.assignments.filter(a => a.teacher === stu.teacher && !a.archived && (a.targets.includes(stu.id) || a.targets.includes(stu.class)));
-    list.forEach(a => bag.push({ ...a, student: studentView(stu), done: db.done.some(d => d.asg === a.id && d.student === stu.id) }));
+    list.forEach(a => bag.push({ ...a, student: sv(stu), done: db.done.some(d => d.asg === a.id && d.student === stu.id) }));
   }
   bag.sort((a,b)=> a.due.localeCompare(b.due));
   res.json(bag);
 });
 
-// Dışa/İçe aktar (öğretmen)
+// export/import
 app.get('/api/export', authTeacher, async (req,res) => {
   const db = await loadDB();
   res.setHeader('Content-Disposition', 'attachment; filename="odev-takip-veri.json"');

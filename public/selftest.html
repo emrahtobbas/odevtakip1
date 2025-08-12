@@ -1,0 +1,20 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Self Test</title></head>
+<body>
+<h1>Self Test</h1>
+<ol id="log"></ol>
+<script>
+ const log=(m)=>{ const li=document.createElement('li'); li.textContent=m; document.getElementById('log').append(li); };
+ (async()=>{
+   try{
+     let r = await fetch('/api/health'); log('health: '+r.status+' '+JSON.stringify(await r.json()));
+     r = await fetch('/api/setup/first-teacher',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'ogretmen',password:'1234'})});
+     log('first-teacher: '+r.status+' '+JSON.stringify(await r.json()).slice(0,120)+'...');
+     r = await fetch('/api/login/teacher',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'ogretmen',password:'1234'})});
+     const data = await r.json(); log('login teacher: '+r.status+' '+JSON.stringify(data));
+     const hdr={'Content-Type':'application/json','x-auth-token':data.token,'x-teacher-id':data.teacher.id};
+     r = await fetch('/api/students',{headers:hdr}); log('list students: '+r.status+' '+JSON.stringify(await r.json()));
+   }catch(e){ log('ERR '+e.message); }
+ })();
+</script>
+</body></html>
